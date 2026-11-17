@@ -245,11 +245,11 @@ impl<'issue> Issue<'issue> {
         if let Some(creator) = &self.creator {
             issue_page = issue_page.creator(*creator);
         }
-        if let Some(state) = self.state {
-            // convert str state to params state
-            let params_state = str_to_params_state(state)?;
-            issue_page = issue_page.state(params_state);
-        }
+        let params_state = match self.state {
+            Some(state) => str_to_params_state(state)?,
+            None => State::All,
+        };
+        issue_page = issue_page.state(params_state);
         if let Some(milestone) = self.milestone {
             issue_page = issue_page.milestone(milestone);
         }

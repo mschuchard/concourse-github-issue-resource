@@ -3,6 +3,7 @@
 - Error on `all` issue state during `update` instead of warning.
 - Filter pull requests from issue search results.
 - Logging level modified from "error" to "warn".
+- Correctly default to `all` issue state when no state specified during issue search.
 
 ### 1.3.1
 - Fix unconditional `milestone` assignment during issue creation.
