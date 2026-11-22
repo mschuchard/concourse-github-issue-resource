@@ -1,4 +1,4 @@
-### 1.3.2 (Next)
+### 1.3.2
 - Minor code optimization.
 - Error on `all` issue state during `update` instead of warning.
 - Filter pull requests from issue search results.
