@@ -1,3 +1,6 @@
+### 1.3.3 (Next)
+- Improve error handling.
+
 ### 1.3.2
 - Minor code optimization.
 - Error on `all` issue state during `update` instead of warning.

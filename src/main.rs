@@ -71,8 +71,9 @@ impl concourse_resource::Resource for GithubIssue {
         let issue = match gh_issue.main(action).await {
             Ok(issue) => issue,
             Err(error) => {
-                log::error!("{error}");
-                panic!("the check step was unable to return a github issue from the source values");
+                panic!(
+                    "the check step was unable to return a github issue from the source values: {error}"
+                );
             }
         };
         log::info!(
@@ -156,9 +157,8 @@ impl concourse_resource::Resource for GithubIssue {
         let issue = match gh_issue.main(action).await {
             Ok(issue) => issue,
             Err(error) => {
-                log::error!("{error}");
                 panic!(
-                    "the out/put step was unable to {} the associated github issue",
+                    "the out/put step was unable to {} the associated github issue: {error}",
                     String::from(action)
                 );
             }

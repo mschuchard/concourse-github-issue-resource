@@ -11,20 +11,20 @@ fn test_action_to_string() {
 fn test_str_to_issue_state() {
     // validates issue open and closed conversions
     assert_eq!(
-        str_to_issue_state("open"),
-        Ok(octocrab::models::IssueState::Open),
+        str_to_issue_state("open").unwrap(),
+        octocrab::models::IssueState::Open,
         "failed to convert open str to open enum"
     );
 
     assert_eq!(
-        str_to_issue_state("closed"),
-        Ok(octocrab::models::IssueState::Closed),
+        str_to_issue_state("closed").unwrap(),
+        octocrab::models::IssueState::Closed,
         "failed to convert closed str to closed enum"
     );
 
     assert_eq!(
-        str_to_issue_state("all"),
-        Err("the issue state must be either open or closed"),
+        str_to_issue_state("all").unwrap_err().to_string(),
+        "the issue state must be either open or closed",
         "failed to error on all str to issue state conversion"
     );
 }
@@ -37,7 +37,7 @@ fn test_str_to_params_state() {
         .expect("could not convert \"closed\" to octocrab::params::State::Closed");
     str_to_params_state("all").expect("could not convert \"all\" to octocrab::params::State::all");
     assert_eq!(
-        str_to_params_state("foo").unwrap_err(),
+        str_to_params_state("foo").unwrap_err().to_string(),
         "the issue state must be either open, closed, or all",
     )
 }
@@ -273,36 +273,36 @@ async fn test_errors() {
     // validate title required for create error
     let issue = gh_issue.main(Action::Create).await;
     assert_eq!(
-        issue,
-        Err("title unspecified"),
+        issue.unwrap_err().to_string(),
+        "title unspecified",
         "attempted create without specified title did not error expectedly",
     );
     // validate issue number required for read
     let issue_two = gh_issue.main(Action::Read).await;
     assert_eq!(
-        issue_two,
-        Err("issue number unspecified"),
+        issue_two.unwrap_err().to_string(),
+        "issue number unspecified",
         "attempted read without specified number did not error expectedly",
     );
     // validate only one assignee for list
     let issue_three = gh_issue.main(Action::List).await;
     assert_eq!(
-        issue_three,
-        Err("multiple assignees and list action"),
+        issue_three.unwrap_err().to_string(),
+        "multiple assignees and list action",
         "attempted list with multiple assignees did not error expectedly",
     );
     // validate only one issue returned for list
     let issue_four = gh_issue_four.main(Action::List).await;
     assert_eq!(
-        issue_four,
-        Err("unexpected number of issues"),
+        issue_four.unwrap_err().to_string(),
+        "unexpected number of issues",
         "attempted list with multiple issues returned did not error expectedly",
     );
     // validate issue number required for update
     let issue_five = gh_issue.main(Action::Update).await;
     assert_eq!(
-        issue_five,
-        Err("issue number unspecified"),
+        issue_five.unwrap_err().to_string(),
+        "issue number unspecified",
         "attempted update without specified number did not error expectedly",
     );
 }

@@ -20,8 +20,40 @@ impl From<Action> for String {
     }
 }
 
+// errors for github issue interactions; request errors retain the underlying octocrab error so the cause reaches the caller
+#[derive(Debug)]
+pub(super) enum Error {
+    // invalid or missing input values
+    Input(&'static str),
+    // failed octocrab request, with the attempted operation
+    Request {
+        operation: &'static str,
+        cause: octocrab::Error,
+    },
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Input(message) => write!(formatter, "{message}"),
+            Error::Request { operation, cause } => {
+                write!(formatter, "{operation} failed: {cause}")?;
+                // octocrab variants like GitHub display only their name, and carry the api message in the source chain
+                let mut source = std::error::Error::source(cause);
+                while let Some(error) = source {
+                    write!(formatter, ": {error}")?;
+                    source = error.source();
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
 // convert string to IssueState or params::State without trait implementations because not allowed (no impl Into<IssueState> for &str)
-fn str_to_issue_state(param: &str) -> Result<IssueState, &str> {
+fn str_to_issue_state(param: &str) -> Result<IssueState, Error> {
     match param {
         "open" => Ok(IssueState::Open),
         "closed" => Ok(IssueState::Closed),
@@ -29,18 +61,18 @@ fn str_to_issue_state(param: &str) -> Result<IssueState, &str> {
             log::error!(
                 "'all' was specified for issue state, and this can only be utilized with issue filtering, and not updating"
             );
-            Err("the issue state must be either open or closed")
+            Err(Error::Input("the issue state must be either open or closed"))
         }
-        &_ => Err("the issue state must be either open or closed"),
+        &_ => Err(Error::Input("the issue state must be either open or closed")),
     }
 }
 
-fn str_to_params_state(param: &str) -> Result<State, &str> {
+fn str_to_params_state(param: &str) -> Result<State, Error> {
     match param {
         "open" => Ok(State::Open),
         "closed" => Ok(State::Closed),
         "all" => Ok(State::All),
-        &_ => Err("the issue state must be either open, closed, or all"),
+        &_ => Err(Error::Input("the issue state must be either open, closed, or all")),
     }
 }
 
@@ -116,7 +148,7 @@ impl<'issue> Issue<'issue> {
     pub(super) async fn main(
         &self,
         action: Action,
-    ) -> Result<octocrab::models::issues::Issue, &str> {
+    ) -> Result<octocrab::models::issues::Issue, Error> {
         // instantiate client and issues
         let client = match &self.pat {
             Some(pat) => octocrab::Octocrab::builder()
@@ -152,7 +184,7 @@ impl<'issue> Issue<'issue> {
     async fn create<'octo>(
         &self,
         issues: octocrab::issues::IssueHandler<'octo>,
-    ) -> Result<octocrab::models::issues::Issue, &str> {
+    ) -> Result<octocrab::models::issues::Issue, Error> {
         // warn if update parameters were specified
         if self.comment.is_some() || self.lock.is_some() || self.state.is_some() {
             log::warn!(
@@ -188,15 +220,17 @@ impl<'issue> Issue<'issue> {
                     // issue could not be created
                     Err(error) => {
                         log::error!("the issue could not be created");
-                        log::error!("{error}");
-                        Err("issue not created")
+                        Err(Error::Request {
+                            operation: "create issue",
+                            cause: error,
+                        })
                     }
                 }
             }
             // title unspecified
             None => {
                 log::error!("a title was not specified, and so an issue could not be created");
-                Err("title unspecified")
+                Err(Error::Input("title unspecified"))
             }
         }
     }
@@ -205,7 +239,7 @@ impl<'issue> Issue<'issue> {
     async fn read<'octo>(
         &self,
         issues: octocrab::issues::IssueHandler<'octo>,
-    ) -> Result<octocrab::models::issues::Issue, &str> {
+    ) -> Result<octocrab::models::issues::Issue, Error> {
         // validate an issue number was specified
         match self.number {
             // issue number specified
@@ -219,8 +253,10 @@ impl<'issue> Issue<'issue> {
                         log::error!(
                             "the issue number {number} could not be retrieved from the repository"
                         );
-                        log::error!("{error}");
-                        Err("unknown issue")
+                        Err(Error::Request {
+                            operation: "read issue",
+                            cause: error,
+                        })
                     }
                 }
             }
@@ -229,7 +265,7 @@ impl<'issue> Issue<'issue> {
                 log::error!(
                     "an issue number was not specified, and so its state cannot be retrieved"
                 );
-                Err("issue number unspecified")
+                Err(Error::Input("issue number unspecified"))
             }
         }
     }
@@ -238,7 +274,7 @@ impl<'issue> Issue<'issue> {
     async fn list<'octo>(
         &self,
         issues: octocrab::issues::IssueHandler<'octo>,
-    ) -> Result<octocrab::models::issues::Issue, &str> {
+    ) -> Result<octocrab::models::issues::Issue, Error> {
         // build the issue pages
         let mut issue_page = issues.list();
         // ... with optional parameters
@@ -261,7 +297,7 @@ impl<'issue> Issue<'issue> {
                 log::error!(
                     "this is an error with custom resource frontend and backend interfacing, and should be reported"
                 );
-                return Err("multiple assignees and list action");
+                return Err(Error::Input("multiple assignees and list action"));
             }
             // assign value of only assignee and use for assignee filter
             let assignee = &assignees[0][..];
@@ -281,8 +317,10 @@ impl<'issue> Issue<'issue> {
                 log::error!(
                     "the issues with the given filters could not be retrieved from the repository"
                 );
-                log::error!("{error}");
-                return Err("unknown issues");
+                return Err(Error::Request {
+                    operation: "list issues",
+                    cause: error,
+                });
             }
         };
         // items member is Page<T> into Vec<T> so we can iter
@@ -299,7 +337,7 @@ impl<'issue> Issue<'issue> {
                 let num = vec_issues.len();
                 log::error!("expected only one issue to be returned from filtered list");
                 log::error!("actual number of issues returned was {num}");
-                Err("unexpected number of issues")
+                Err(Error::Input("unexpected number of issues"))
             }
         }
     }
@@ -308,7 +346,7 @@ impl<'issue> Issue<'issue> {
     async fn update<'octo>(
         &self,
         issues: octocrab::issues::IssueHandler<'octo>,
-    ) -> Result<octocrab::models::issues::Issue, &str> {
+    ) -> Result<octocrab::models::issues::Issue, Error> {
         // validate an issue number was specified
         match self.number {
             // issue number specified
@@ -319,8 +357,10 @@ impl<'issue> Issue<'issue> {
                         Ok(_) => log::info!("issue number {number} unlocked"),
                         Err(error) => {
                             log::error!("the issue number {number} could not be unlocked");
-                            log::error!("{error}");
-                            return Err("issue not unlocked");
+                            return Err(Error::Request {
+                                operation: "unlock issue",
+                                cause: error,
+                            });
                         }
                     }
                 }
@@ -330,8 +370,10 @@ impl<'issue> Issue<'issue> {
                         Ok(_) => log::info!("comment added to issue number {number}"),
                         Err(error) => {
                             log::error!("a comment could not be added to issue number {number}");
-                            log::error!("{error}");
-                            return Err("comment not added");
+                            return Err(Error::Request {
+                                operation: "comment on issue",
+                                cause: error,
+                            });
                         }
                     }
                 }
@@ -341,8 +383,10 @@ impl<'issue> Issue<'issue> {
                         Ok(_) => log::info!("issue number {number} locked as Resolved"),
                         Err(error) => {
                             log::error!("the issue number {number} could not be locked");
-                            log::error!("{error}");
-                            return Err("issue not locked");
+                            return Err(Error::Request {
+                                operation: "lock issue",
+                                cause: error,
+                            });
                         }
                     }
                 }
@@ -379,8 +423,10 @@ impl<'issue> Issue<'issue> {
                     // issue number probably does not exist, or some other error
                     Err(error) => {
                         log::error!("the issue number {number} could not be updated");
-                        log::error!("{error}");
-                        Err("issue not updated")
+                        Err(Error::Request {
+                            operation: "update issue",
+                            cause: error,
+                        })
                     }
                 }
             }
@@ -389,7 +435,7 @@ impl<'issue> Issue<'issue> {
                 log::error!(
                     "an issue number was not specified, and so an issue could not be updated"
                 );
-                Err("issue number unspecified")
+                Err(Error::Input("issue number unspecified"))
             }
         }
     }
